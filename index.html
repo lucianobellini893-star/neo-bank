@@ -2465,6 +2465,10 @@ VIEWS.crypto = {
         el.style.background = up ? 'var(--lime)' : '#FFE1DE'; el.style.color = up ? '#0E0F12' : '#7A1A12';
         $('cPnl').innerHTML = pa.c > 0 && !DB.hidden ? 'Доходность <b style="color:' + gc(pa.d) + '">' + pnlTxt(pa) + '</b>' : 'Доходность —';
         }
+      } else if (!Object.values(DB.crypto.hold || {}).some(q => q > 1e-12)) {
+        $('cTotal').innerHTML = DB.hidden ? '€ ••••' : '€0<span class="c">,00</span>';
+        const el = $('cTotalCh'); el.style.background = ''; el.style.color = '';
+        el.textContent = isMob() ? '24 ч —' : 'Пока нет активов'; $('cPnl').textContent = isMob() ? 'Всего —' : 'Доходность —';
       }
     };
     const lists = () => {
