@@ -3349,7 +3349,7 @@ function txSheetHTML(t) {
       ${t.iban && !plus && live(t) ? `<button class="btn pri" style="grid-column:1/-1" data-act="txRepeat" data-id="${t.id}">${ic('repeat', 17)}Повторить перевод</button>` : ''}
       ${isSpend(t) && t.cat !== 'transfer' && DB.recipients.length ? `<button class="btn" style="grid-column:1/-1" data-act="splitOpen" data-id="${t.id}">${ic('user', 17)}Разделить счёт с друзьями</button>` : ''}
       ${t.iban && plus ? `<button class="btn pri" style="grid-column:1/-1" data-act="txReply" data-id="${t.id}">${ic('send', 17)}Отправить в ответ</button>` : ''}
-          <button class="btn" data-act="txReceipt" data-id="${t.id}">${ic('doc', 17)}Квитанция</button>
+          ${t.iban ? `<button class="btn" data-act="txReceipt" data-id="${t.id}">${ic('doc', 17)}Квитанция PDF</button>` : ''}
       <button class="btn" data-act="txShare" data-id="${t.id}">${ic('share', 17)}Поделиться</button>
     </div>`;
 }
@@ -3359,6 +3359,64 @@ function txSheetHTML(t) {
    ===================================================================== */
 function secChecks() { return [['Вход по Passkey', !!DB.settings.passkey, 'data-act="set" data-val="passkey"'], ['Пароль менялся за последний год', !!DB.security.pwChanged && Date.now() - DB.security.pwChanged < 365 * DAY, 'data-act="pwChange"'], ['Дневной лимит не выше €5 000', DB.security.dayLimit <= 5000, 'data-act="setLimit" data-val="5000"'], ['Нет неудачных попыток входа за неделю', !DB.security.logins.some(l => !l.ok && Date.now() - l.ts < 7 * DAY), 'data-act="logins"']]; }
 function secRing(n, tot, sz) { const r = sz / 2 - 4, L = 2 * Math.PI * r, c = n === tot ? 'var(--green)' : '#E0A100'; return `<span class="sec-ring" style="width:${sz}px;height:${sz}px"><svg width="${sz}" height="${sz}" style="transform:rotate(-90deg)"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="rgba(0,0,0,.08)" stroke-width="4.5"/><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="${c}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${(L * n / tot).toFixed(1)} ${L.toFixed(1)}"/></svg><b>${n}/${tot}</b></span>`; }
+function receiptDoc(t) {
+    const id = 'NEO-' + t.id.toUpperCase(), out = t.amount < 0, d = new Date(t.ts), U = DB.user;
+    const me = [U.name, DB.iban, 'Neo · ' + DB.bic], them = [t.title, t.iban || '—', ''];
+    const [from, to] = out ? [me, them] : [them, me];
+    let qr = ''; try { if (window.QRCode) { const box = document.createElement('div'); new QRCode(box, { text: id, width: 240, height: 240, colorDark: '#0E0F12', colorLight: '#FFFFFF', correctLevel: QRCode.CorrectLevel.M }); const c = box.querySelector('canvas'); qr = c ? c.toDataURL('image/png') : ''; } } catch (e) { }
+    const st = t.status === 'pending' ? ['В обработке', '#FFF1D6', '#7A4B00'] : ['Выполнено', '#E4F7C6', '#2E6A0C'];
+    const party = (k, [n, i, b]) => `<div class="pt"><span class="k">${k}</span><b>${esc(n)}</b>${i && i !== '—' ? `<span class="m">${esc(i)}</span>` : ''}${b ? `<span class="s">${esc(b)}</span>` : ''}</div>`;
+    const rows = [['Назначение', t.ref || '—'], ['Комиссия', '€0,00'], ['Валюта', 'EUR']];
+    return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Квитанция ${esc(id)}</title><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>
+@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0}body{font-family:Onest,system-ui,sans-serif;color:#0E0F12;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pg{width:210mm;min-height:297mm;margin:0 auto;display:flex;background:#fff}
+.sd{width:68mm;background:#F4F4F0;padding:16mm 9mm 12mm;display:flex;flex-direction:column;gap:7mm}
+.lg{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;letter-spacing:-.02em}.lg i{width:26px;height:26px;border-radius:8px;background:#0E0F12;display:flex;align-items:center;justify-content:center}.lg i:after{content:'';width:10px;height:10px;border-radius:50%;background:#1F4DFF}
+.k{font-size:9px;font-weight:700;letter-spacing:.08em;color:#6B6F7B;text-transform:uppercase}.f{display:flex;flex-direction:column;gap:3px}.f b{font-size:13px}.f span:not(.k){font-size:12px}
+.f span.amt{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.tag{align-self:flex-start;height:24px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11px;font-weight:700}
+.qr{margin-top:auto;display:flex;flex-direction:column;gap:6px}.qr img{width:30mm;height:30mm;display:block}.m{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
+.mn{flex:1;padding:16mm 12mm 12mm;display:flex;flex-direction:column;gap:7mm}.mn h1{margin:0;font-size:20px;letter-spacing:-.01em}
+.pt{display:flex;flex-direction:column;gap:4px;border-top:1px solid #E6E6E0;padding-top:5mm}.pt b{font-size:15px}.pt .s{font-size:11px;color:#6B6F7B}
+.kv{border-top:1px solid #E6E6E0}.kv div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #E6E6E0;font-size:12px}.kv span{color:#6B6F7B}.kv b{text-align:right;font-weight:600}
+.ft{margin-top:auto;font-size:9.5px;color:#6B6F7B;line-height:1.5}
+@media screen{body{background:#E9E9E4;padding:24px 0}.pg{box-shadow:0 10px 30px rgba(0,0,0,.12)}}
+</style></head><body><div class="pg"><aside class="sd"><span class="lg"><i></i>neo</span>
+<div class="f" style="margin-top:8mm"><span class="k">Сумма</span><span class="amt">${esc(signed(t.amount))}</span></div>
+<span class="tag" style="background:${st[1]};color:${st[2]}">${st[0]}</span>
+<div class="f"><span class="k">Дата</span><b>${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '')}</b><span>${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span></div>
+<div class="f"><span class="k">Тип</span><b>${esc(t.meta || 'Перевод')}</b></div>
+<div class="qr">${qr ? `<img src="${qr}" alt="QR-код операции">` : ''}<span class="m">${esc(id)}</span></div></aside>
+<main class="mn"><h1>${out ? 'Квитанция о переводе' : 'Квитанция о поступлении'}</h1>${party('Отправитель', from)}${party('Получатель', to)}
+<div class="kv">${rows.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>
+<div class="ft">Сформировано автоматически ${new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.${CONFIG.receiptDemoNote ? '<br>Демо-версия Neo: перевод выполнен в тестовом режиме, деньги не перемещались.' : ''}</div></main></div>
+</body></html>`;
+}
+const RC_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
+function loadJs(src) { return new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = no; document.head.appendChild(x); }); }
+function rcDownload(f) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+async function receiptPdf(t) {
+  if (V.rcBusy) return; V.rcBusy = true; toast('Готовим PDF…');
+  const fr = document.createElement('iframe'); fr.setAttribute('aria-hidden', 'true'); fr.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;visibility:hidden';
+  try {
+    await Promise.all(RC_LIBS.map(loadJs));
+    fr.srcdoc = receiptDoc(t); document.body.appendChild(fr);
+    await new Promise(r => { fr.onload = r; });
+    const doc = fr.contentDocument; if (doc.fonts) await doc.fonts.ready;
+    const cv = await window.html2canvas(doc.querySelector('.pg'), { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
+    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
+    pdf.setProperties({ title: 'Квитанция NEO-' + t.id.toUpperCase(), creator: 'Neo' });
+    const f = new File([pdf.output('blob')], 'Neo-квитанция-' + t.id.toUpperCase() + '.pdf', { type: 'application/pdf' });
+    V.rcFile = f;
+    if (isMob()) openSheet('Квитанция готова', `<div style="display:flex;align-items:center;gap:12px"><span class="pfi" style="width:48px;height:48px;border-radius:14px">${ic('doc', 22)}</span><span class="pft"><b>${esc(f.name)}</b><span>PDF · ${Math.max(1, Math.round(f.size / 1024))} КБ · ${esc(signed(t.amount))}</span></span></div><!--FOOT--><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn" data-act="rcSave">${ic('doc', 17)}Скачать</button><button class="btn pri" data-act="rcShare">${ic('share', 17)}Поделиться</button></div>`);
+    else { rcDownload(f); toast('PDF скачан'); }
+  } catch (e) {
+    const w = window.open('', '_blank');
+    if (w) { w.document.write(receiptDoc(t).replace('</body>', '<script>(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(() => print(), 150))<\/script></body>')); w.document.close(); }
+    else toast('Не удалось создать PDF');
+  } finally { fr.remove(); V.rcBusy = false; }
+}
 const ACT = {
   palOpen() { Pal.open(); },
   quickTo(el) { const r = DB.recipients.find(x => x.id === el.dataset.id); if (!r) return; V.tr = { name: r.name, iban: r.iban, amount: '', ref: '', instant: DB.settings.instant, done: null }; go('transfers'); setTimeout(() => $('trAmt') && $('trAmt').focus(), 120); },
@@ -3533,41 +3591,13 @@ const ACT = {
     if (navigator.share) { try { await navigator.share({ title: 'Квитанция Neo', text }); return; } catch (e) { return; } }
     ACT.copy({ dataset: { val: text } });
   },
-  txReceipt(el) {
-    const t = DB.tx.find(x => x.id === el.dataset.id); if (!t) return;
-    const w = window.open('', '_blank'); if (!w) return toast('Разрешите всплывающие окна');
-    const id = 'NEO-' + t.id.toUpperCase(), out = t.amount < 0, d = new Date(t.ts), U = DB.user;
-    const me = [U.name, DB.iban, 'Neo · ' + DB.bic], them = [t.title, t.iban || '—', ''];
-    const [from, to] = out ? [me, them] : [them, me];
-    let qr = ''; try { if (window.QRCode) { const box = document.createElement('div'); new QRCode(box, { text: id, width: 240, height: 240, colorDark: '#0E0F12', colorLight: '#FFFFFF', correctLevel: QRCode.CorrectLevel.M }); const c = box.querySelector('canvas'); qr = c ? c.toDataURL('image/png') : ''; } } catch (e) { }
-    const st = t.status === 'pending' ? ['В обработке', '#FFF1D6', '#7A4B00'] : ['Выполнено', '#E4F7C6', '#2E6A0C'];
-    const party = (k, [n, i, b]) => `<div class="pt"><span class="k">${k}</span><b>${esc(n)}</b>${i && i !== '—' ? `<span class="m">${esc(i)}</span>` : ''}${b ? `<span class="s">${esc(b)}</span>` : ''}</div>`;
-    const rows = [['Назначение', t.ref || '—'], ['Комиссия', '€0,00'], ['Валюта', 'EUR']];
-    w.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Квитанция ${esc(id)}</title><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>
-@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0}body{font-family:Onest,system-ui,sans-serif;color:#0E0F12;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.pg{width:210mm;min-height:297mm;margin:0 auto;display:flex;background:#fff}
-.sd{width:68mm;background:#F4F4F0;padding:16mm 9mm 12mm;display:flex;flex-direction:column;gap:7mm}
-.lg{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;letter-spacing:-.02em}.lg i{width:26px;height:26px;border-radius:8px;background:#0E0F12;display:flex;align-items:center;justify-content:center}.lg i:after{content:'';width:10px;height:10px;border-radius:50%;background:#1F4DFF}
-.k{font-size:9px;font-weight:700;letter-spacing:.08em;color:#6B6F7B;text-transform:uppercase}.f{display:flex;flex-direction:column;gap:3px}.f b{font-size:13px}.f span:not(.k){font-size:12px}
-.f span.amt{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
-.tag{align-self:flex-start;height:24px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11px;font-weight:700}
-.qr{margin-top:auto;display:flex;flex-direction:column;gap:6px}.qr img{width:30mm;height:30mm;display:block}.m{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
-.mn{flex:1;padding:16mm 12mm 12mm;display:flex;flex-direction:column;gap:7mm}.mn h1{margin:0;font-size:20px;letter-spacing:-.01em}
-.pt{display:flex;flex-direction:column;gap:4px;border-top:1px solid #E6E6E0;padding-top:5mm}.pt b{font-size:15px}.pt .s{font-size:11px;color:#6B6F7B}
-.kv{border-top:1px solid #E6E6E0}.kv div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #E6E6E0;font-size:12px}.kv span{color:#6B6F7B}.kv b{text-align:right;font-weight:600}
-.ft{margin-top:auto;font-size:9.5px;color:#6B6F7B;line-height:1.5}
-@media screen{body{background:#E9E9E4;padding:24px 0}.pg{box-shadow:0 10px 30px rgba(0,0,0,.12)}}
-</style></head><body><div class="pg"><aside class="sd"><span class="lg"><i></i>neo</span>
-<div class="f" style="margin-top:8mm"><span class="k">Сумма</span><span class="amt">${esc(signed(t.amount))}</span></div>
-<span class="tag" style="background:${st[1]};color:${st[2]}">${st[0]}</span>
-<div class="f"><span class="k">Дата</span><b>${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '')}</b><span>${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span></div>
-<div class="f"><span class="k">Тип</span><b>${esc(t.meta || 'Перевод')}</b></div>
-<div class="qr">${qr ? `<img src="${qr}" alt="QR-код операции">` : ''}<span class="m">${esc(id)}</span></div></aside>
-<main class="mn"><h1>${out ? 'Квитанция о переводе' : 'Квитанция о поступлении'}</h1>${party('Отправитель', from)}${party('Получатель', to)}
-<div class="kv">${rows.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>
-<div class="ft">Сформировано автоматически ${new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.${CONFIG.receiptDemoNote ? '<br>Демо-версия Neo: перевод выполнен в тестовом режиме, деньги не перемещались.' : ''}</div></main></div>
-<script>(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(() => print(), 150))<\/script></body></html>`); w.document.close();
+  async txReceipt(el) {
+    const t = DB.tx.find(x => x.id === el.dataset.id); if (!t || !t.iban) return;
+    return receiptPdf(t);
   },
+  rcShare() { const f = V.rcFile; if (!f) return; if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f], title: f.name }).catch(() => { }); else rcDownload(f); },
+  rcSave() { if (V.rcFile) rcDownload(V.rcFile); },
+
   cTo(el) { V.cr.to = el.dataset.val; VIEWS.crypto.panel(); },
   async shareIban() { const t = `Реквизиты для перевода в EUR\nПолучатель: ${DB.user.name}\nIBAN: ${DB.iban}\nBIC: ${DB.bic}\nБанк: Neo`; if (navigator.share) { try { await navigator.share({ title: 'Мои реквизиты', text: t }); return; } catch (e) { if (e && e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(t); toast('Реквизиты скопированы'); } catch (e) { toast('Не удалось скопировать'); } },
   cSwapDir() { const C = V.cr, a = C.sel; C.sel = C.to; C.to = a; C.swapAmt = ''; C.net = 0; VIEWS.crypto.loadChart(); VIEWS.crypto.head(); VIEWS.crypto.lists(); VIEWS.crypto.panel(); },
