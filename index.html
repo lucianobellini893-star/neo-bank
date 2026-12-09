@@ -3367,7 +3367,7 @@ function receiptDoc(t) {
     const pend = t.status === 'pending', inst = /instant/i.test(t.meta || ''), dt = x => new Date(x).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const ymd = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'), refNo = 'NEO' + ymd.slice(2) + t.id.toUpperCase().slice(0, 4), e2e = 'E2E-' + ymd + '-' + t.id.toUpperCase();
     const blk = (title, rows) => `<div class="bx"><span class="k">${title}</span>${rows.filter(r => r[1]).map(([k, v, m, b]) => `<div class="r"><span>${k}</span><b class="${m ? 'm' : ''}${b ? ' strong' : ''}">${esc(v)}</b></div>`).join('')}</div>`;
-    const A = Math.abs(t.amount), amt = eur(A);
+    const A = Math.abs(t.amount), amt = eur(A), sAmt = signed(t.amount), aL = sAmt.replace(/\s/g, '').length, aFs = aL <= 9 ? 32 : aL <= 11 ? 27 : aL <= 13 ? 23 : aL <= 15 ? 20 : 17;
     const sides = blk(out ? 'Получатель' : 'Отправитель', [['Имя', t.title], ['IBAN', ib, 1], ['Страна банка', cc]]);
     const sums = blk('Сумма', [[out ? 'Сумма перевода' : 'Сумма поступления', amt], ['Комиссия', '€0,00'], [out ? 'Итого списано' : 'Итого зачислено', amt, 0, 1]]);
     const det = blk('Детали', [[out ? 'Счёт списания' : 'Счёт зачисления', myShort], ['Способ', t.meta || 'SEPA'], ['Назначение', t.ref || '—'], ['Референс', refNo, 1]]);
@@ -3380,16 +3380,16 @@ function receiptDoc(t) {
 .sd{width:68mm;background:#F4F4F0;padding:16mm 9mm 12mm;display:flex;flex-direction:column;gap:7mm}
 .lg{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;letter-spacing:-.02em}.lg i{width:26px;height:26px;border-radius:8px;background:#0E0F12;display:flex;align-items:center;justify-content:center}.lg i:after{content:'';width:10px;height:10px;border-radius:50%;background:#1F4DFF}
 .k{font-size:9px;font-weight:700;letter-spacing:.08em;color:#6B6F7B;text-transform:uppercase}.f{display:flex;flex-direction:column;gap:3px}.f b{font-size:13px}.f span:not(.k){font-size:12px}
-.f span.amt{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.f span.amt{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.1;white-space:nowrap}
 .tag{align-self:flex-start;height:24px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11px;font-weight:700}
 .qr{margin-top:auto;display:flex;flex-direction:column;gap:6px}.qr img{width:30mm;height:30mm;display:block}.m{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
-.mn{flex:1;padding:16mm 12mm 12mm;display:flex;flex-direction:column;gap:4.5mm}.bx{background:#F4F4F0;border-radius:14px;padding:4mm 5mm;display:flex;flex-direction:column}.bx .k{margin-bottom:2mm}.r{display:flex;justify-content:space-between;gap:16px;padding:2.2mm 0;font-size:12.5px}.r+.r{border-top:1px solid #E1E1DA}.r span{color:#6B6F7B;flex:none}.r b{text-align:right;font-weight:600}.r b.m{font-size:11.5px}.r b.strong{font-weight:800}.mn h1{margin:0;font-size:20px;letter-spacing:-.01em}
+.mn{flex:1;padding:16mm 12mm 12mm;display:flex;flex-direction:column;gap:4.5mm}.bx{background:#F4F4F0;border-radius:14px;padding:4mm 5mm;display:flex;flex-direction:column}.bx .k{margin-bottom:2mm}.r{display:flex;justify-content:space-between;gap:16px;padding:2.2mm 0;font-size:12.5px}.r+.r{border-top:1px solid #E1E1DA}.r span{color:#6B6F7B;flex:none}.r b{text-align:right;font-weight:600;min-width:0;overflow-wrap:anywhere}.r b.m{font-size:11.5px}.r b.strong{font-weight:800}.mn h1{margin:0;font-size:20px;letter-spacing:-.01em}
 .pt{display:flex;flex-direction:column;gap:4px;border-top:1px solid #E6E6E0;padding-top:5mm}.pt b{font-size:15px}.pt .s{font-size:11px;color:#6B6F7B}
 .kv{border-top:1px solid #E6E6E0}.kv div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #E6E6E0;font-size:12px}.kv span{color:#6B6F7B}.kv b{text-align:right;font-weight:600}
 .ft{margin-top:auto;font-size:9.5px;color:#6B6F7B;line-height:1.5}
 @media screen{body{background:#E9E9E4;padding:24px 0}.pg{box-shadow:0 10px 30px rgba(0,0,0,.12)}}
 </style></head><body><div class="pg"><aside class="sd"><span class="lg"><i></i>neo</span>
-<div class="f" style="margin-top:8mm"><span class="k">Сумма</span><span class="amt">${esc(signed(t.amount))}</span></div>
+<div class="f" style="margin-top:8mm"><span class="k">Сумма</span><span class="amt" style="font-size:${aFs}px">${esc(sAmt)}</span></div>
 <span class="tag" style="background:${st[1]};color:${st[2]}">${st[0]}</span>
 <div class="f"><span class="k">Дата</span><b>${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '')}</b><span>${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span></div>
 <div class="f"><span class="k">Тип</span><b>${esc(t.meta || 'Перевод')}</b></div>
