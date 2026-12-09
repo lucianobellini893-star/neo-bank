@@ -1423,7 +1423,7 @@ function buyCrypto(id, amt, label) {
   if (!DB.crypto.cost) DB.crypto.cost = {};
   DB.eur -= amt; DB.crypto.cost[id] = costOf(id) + amt; DB.crypto.hold[id] = (DB.crypto.hold[id] || 0) + q;
   addTx({ title: 'Покупка ' + c.sym, meta: (label ? label + ' · ' : 'Крипто · ') + nf(q, c.dp) + ' ' + c.sym, amount: -amt, cat: 'crypto', coin: id, qty: q, price: p, fee });
-  DB.crypto.history.unshift({ id, title: (label || 'Покупка') + ' ' + c.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · курс ' + eur(p), amount: '+' + nf(q, c.dp) + ' ' + c.sym, plus: true });
+  DB.crypto.history.unshift({ id, ts: Date.now(), r: { type: 'buy', sym: c.sym, q, sum: amt, fee, price: p }, title: (label || 'Покупка') + ' ' + c.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · курс ' + eur(p), amount: '+' + nf(q, c.dp) + ' ' + c.sym, plus: true });
   crLog([['Монета', c.name + ' · ' + c.sym], ['Курс', eur(p)], ['Списано', eur(amt)], ['Комиссия', eur(fee)], ['Получено', nf(q, c.dp) + ' ' + c.sym]]);
   return { q, p, fee };
 }
@@ -2786,7 +2786,7 @@ VIEWS.docs = {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn pri" data-act="pdfRange">${ic('doc', 16)}PDF</button><button class="btn" data-act="csvRange">${ic('dl', 16)}CSV</button></div>
         <span class="muted" style="font-size:12px">Выписка формируется с подписью банка</span></div></div>
       </section>`;
-    } else body = `<section class="dcert">${[['printConf', 'doc', 'Подтверждение реквизитов', 'Для работодателя или арендодателя · PDF'], ['printBal', 'doc', 'Справка об остатке', 'Баланс на сегодня · PDF'], ['csvAll', 'dl', 'Вся история операций', 'CSV для Excel / Google Sheets'], ['csvCrypto', 'btc', 'Отчёт по криптовалюте', 'Сделки и доходность · CSV для налоговой'], ['csvYear', 'stats', 'Годовой отчёт ' + new Date().getFullYear(), 'Доходы и расходы по месяцам и категориям · CSV']].map(([a, i, t, sub]) => `<button class="card dct" data-act="${a}"><span class="lic" style="background:var(--soft2);color:var(--ink)">${ic(i, 20)}</span><span class="lim"><b>${t}</b><span>${sub.replace(/ · (PDF|CSV.*)$/, '')}</span></span><span class="dct-f"><span>${/PDF/.test(sub) ? 'PDF' : 'CSV'}</span><span class="chip g">${ic('dl', 15)}Скачать</span></span></button>`).join('')}</section>`;
+    } else body = `<section class="dcert">${[['printConf', 'doc', 'Подтверждение реквизитов', 'Для работодателя или арендодателя · PDF'], ['printBal', 'doc', 'Справка об остатке', 'Баланс на сегодня · PDF'], ['csvAll', 'dl', 'Вся история операций', 'CSV для Excel / Google Sheets'], ['crReport', 'btc', 'Отчёт по криптовалюте', 'Сделки, адреса и доходность · PDF'], ['csvYear', 'stats', 'Годовой отчёт ' + new Date().getFullYear(), 'Доходы и расходы по месяцам и категориям · CSV']].map(([a, i, t, sub]) => `<button class="card dct" data-act="${a}"><span class="lic" style="background:var(--soft2);color:var(--ink)">${ic(i, 20)}</span><span class="lim"><b>${t}</b><span>${sub.replace(/ · (PDF|CSV.*)$/, '')}</span></span><span class="dct-f"><span>${/PDF/.test(sub) ? 'PDF' : 'CSV'}</span><span class="chip g">${ic('dl', 15)}Скачать</span></span></button>`).join('')}</section>`;
     return header('Документы', 'Выписки, справки и история по счёту', tabs) + body + '<div id="printArea" style="display:none"></div>';
   },
   mount() {
@@ -3421,6 +3421,118 @@ function receiptDoc(t) {
 <div class="ft">End-to-end ID ${e2e}<br>Сформировано автоматически ${new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.${CONFIG.receiptDemoNote ? '<br>Демо-версия Neo: перевод выполнен в тестовом режиме, деньги не перемещались.' : ''}</div></main></div>
 </body></html>`;
 }
+// Crypto report document (variant C3), multi-page A4. R = normalized data.
+function crReportDoc(R) {
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const nf = (v, d = 2) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v).replace(/ /g, ' ');
+  const eur = v => (v < 0 ? '−' : '') + '€' + nf(Math.abs(v));
+  const sgn = v => (v >= 0 ? '+' : '−') + '€' + nf(Math.abs(v));
+  const MON = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+  const TYPE = { buy: ['Покупка', '#1F4DFF'], sell: ['Продажа', '#C2341F'], swap: ['Обмен', '#2E6A0C'], send: ['Отправка', '#6B6F7B'], recv: ['Получение', '#00875A'] };
+  // holdings: top 7 + others
+  const hs = [...R.holdings].sort((a, b) => b.value - a.value), total = hs.reduce((a, h) => a + h.value, 0) || 1;
+  let top = hs.slice(0, 7); if (hs.length > 7) { const rest = hs.slice(7); top.push({ sym: '', name: 'Другие · ' + rest.length + ' монет', color: '#C9CBD1', qty: null, value: rest.reduce((a, h) => a + h.value, 0), cost: rest.reduce((a, h) => a + h.cost, 0) }); }
+  const C = 2 * Math.PI * 52; let off = 0;
+  const donut = `<svg width="132" height="132" viewBox="0 0 132 132" style="transform:rotate(-90deg)">${hs.length ? top.map(h => { const l = C * h.value / total, s = `<circle cx="66" cy="66" r="52" fill="none" stroke="${h.color}" stroke-width="18" stroke-dasharray="${Math.max(0, l - 2).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}"/>`; off += l; return s; }).join('') : `<circle cx="66" cy="66" r="52" fill="none" stroke="#E6E6E0" stroke-width="18"/>`}</svg>`;
+  const hl = top.map(h => { const p = h.cost ? (h.value - h.cost) / h.cost * 100 : 0; return `<div class="hl"><i style="background:${h.color}"></i><span class="hn"><b>${esc(h.name)}</b>${h.qty != null ? `<span class="m">${esc(h.qty)} ${esc(h.sym)}</span>` : ''}</span><span class="hv"><b>${eur(h.value)}</b><span class="${p >= 0 ? 'up' : 'dn'}">${p >= 0 ? '+' : '−'}${nf(Math.abs(p), 2)}%</span></span></div>`; }).join('') || '<div class="empty">Активов нет</div>';
+  const pnl = total - R.invested, pnlP = R.invested ? pnl / R.invested * 100 : 0;
+  // trades grouped by month, newest first
+  const tr = [...R.trades].sort((a, b) => b.ts - a.ts);
+  const items = []; let lastM = '';
+  tr.forEach(t => { const d = new Date(t.ts), m = MON[d.getMonth()] + ' ' + d.getFullYear(); if (m !== lastM) { items.push({ h: m }); lastM = m; } items.push({ t }); });
+  const rowH = t => { const d = new Date(t.ts), ty = TYPE[t.type] || TYPE.buy; return `<div class="tr"><span class="td">${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}<span>${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</span></span><span class="tt"><i style="background:${ty[1]}"></i><span class="tx"><b>${ty[0]} ${esc(t.label)}</b>${t.detail ? `<span class="tdl">${t.detail}</span>` : ''}${t.addr ? `<span class="tad">${t.type === 'recv' ? 'С адреса' : 'На адрес'} <span class="m">${esc(t.addr)}</span>${t.net ? ' · сеть ' + esc(t.net) : ''}</span>` : ''}${t.hash ? `<span class="tad">TxID <span class="m">${esc(t.hash)}</span></span>` : ''}</span></span><span class="tq m">${esc(t.qty).replace(' · ', '<br>')}</span><span class="ts">${eur(t.sum)}</span><span class="tf">${t.fee ? eur(t.fee) : '—'}</span></div>`; };
+  const thead = `<div class="tr th"><span>ДАТА</span><span>ОПЕРАЦИЯ</span><span style="text-align:right">КОЛИЧЕСТВО</span><span style="text-align:right">СУММА</span><span style="text-align:right">КОМИССИЯ</span></div>`;
+  const gen = new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const kpi = (k, v, s, c) => `<div class="kpi"><span class="k">${k}</span><b${c ? ` style="color:${c}"` : ''}>${v}</b><span class="s">${s}</span></div>`;
+  const ftText = `Сформировано автоматически ${gen}. Цены — по данным биржи на момент формирования.${R.demoNote ? '<br>Демо-версия Neo: операции выполнены в тестовом режиме.' : ''}`;
+  const nOps = R.trades.length, opsWord = nOps % 10 === 1 && nOps % 100 !== 11 ? 'операция' : [2, 3, 4].includes(nOps % 10) && ![12, 13, 14].includes(nOps % 100) ? 'операции' : 'операций';
+  const first = `<div class="pg"><div class="hd"><span class="lg"><i></i>neo</span><span class="pr">${esc(R.period)}</span></div>
+    <div class="ttl"><h1>Отчёт по криптовалюте</h1><span class="who">${esc(R.owner)} · на ${esc(R.asOf)}</span></div>
+    <div class="pf"><div class="dn">${donut}<span class="dc"><b>${eur(total).replace(/,\d\d$/, '')}</b><span>портфель</span></span></div><div class="hls">${hl}</div></div>
+    <div class="kpis">${kpi('ВЛОЖЕНО', eur(R.invested), 'за всё время')}${kpi('ДОХОДНОСТЬ', sgn(pnl), (pnl >= 0 ? '+' : '−') + nf(Math.abs(pnlP), 1) + '%', pnl >= 0 ? '#00875A' : '#C2341F')}${kpi('КОМИССИИ', eur(R.fees), 'за период')}</div>
+    <div class="sec"><b>Сделки за период</b><span>${nOps} ${opsWord}</span></div>
+    <div class="flow">${nOps ? thead : '<div class="empty">За период сделок не было</div>'}</div>
+    <div class="ft">${R.qr ? `<span class="qr"><img src="${R.qr}" alt="QR-код отчёта"><span class="qrt"><b>Проверка подлинности</b>Отсканируйте QR в приложении Neo<br><span class="m">${esc(R.no || '')}</span></span></span>` : ''}<span class="ftx">${ftText}</span><span class="pn"></span></div></div>`;
+  const nextTpl = `<div class="pg"><div class="hd"><span class="lg sm"><i></i>neo</span><span class="pr">Отчёт по криптовалюте · ${esc(R.period)}</span></div><div class="sec"><b>Сделки за период</b><span>продолжение</span></div><div class="flow">${thead}</div><div class="ft"><span class="ftx">${ftText}${R.no ? '<br>Отчёт ' + esc(R.no) : ''}</span><span class="pn"></span></div></div>`;
+  const pool = items.map(it => it.h ? `<div class="mh" data-m="${esc(it.h)}">${esc(it.h)}</div>` : rowH(it.t)).join('');
+  const script = `<script>function __pag(){var pool=document.getElementById('pool'),tpl=document.getElementById('nextTpl').innerHTML,cur=document.querySelector('.pg'),month='';
+function fits(pg){return pg.scrollHeight<=pg.clientHeight}
+function newPage(){var d=document.createElement('div');d.innerHTML=tpl;var pg=d.firstElementChild;document.getElementById('pages').appendChild(pg);return pg}
+var els=[].slice.call(pool.children);for(var i=0;i<els.length;i++){var el=els[i],flow=cur.querySelector('.flow');flow.appendChild(el);
+ if(el.classList.contains('mh'))month=el.getAttribute('data-m');
+ var bad=!fits(cur)||(el.classList.contains('mh')&&i+1<els.length&&(function(){flow.appendChild(els[i+1]);var ok=fits(cur);pool.insertBefore(els[i+1],pool.firstChild);return !ok})());
+ if(bad){flow.removeChild(el);cur=newPage();var f2=cur.querySelector('.flow');if(!el.classList.contains('mh')&&month){var c=document.createElement('div');c.className='mh';c.innerHTML=month+' <span>(продолжение)</span>';f2.appendChild(c)}f2.appendChild(el)}}
+var pgs=document.querySelectorAll('.pg');for(var j=0;j<pgs.length;j++)pgs[j].querySelector('.pn').textContent='Стр. '+(j+1)+' из '+pgs.length;document.body.setAttribute('data-ready','1')}(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(function(){setTimeout(__pag,50)})<\/script>`;
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Отчёт по криптовалюте</title><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>
+@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0}body{font-family:Onest,system-ui,sans-serif;color:#0E0F12;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pg{width:210mm;height:296mm;padding:14mm 13mm 11mm;display:flex;flex-direction:column;background:#fff;overflow:hidden;page-break-after:always;break-after:page}
+.hd{display:flex;justify-content:space-between;align-items:center}.lg{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;letter-spacing:-.02em}.lg i{width:26px;height:26px;border-radius:8px;background:#0E0F12;display:flex;align-items:center;justify-content:center}.lg i:after{content:'';width:10px;height:10px;border-radius:50%;background:#1F4DFF}
+.lg.sm{font-size:15px}.lg.sm i{width:20px;height:20px;border-radius:6px}.lg.sm i:after{width:8px;height:8px}.pr{font-size:11px;color:#6B6F7B}
+.ttl{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:9mm;gap:1.5mm}h1{margin:0;font-size:24px;letter-spacing:-.02em}.who{font-size:12px;color:#6B6F7B}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.pf{margin-top:6mm;background:#F4F4F0;border-radius:16px;padding:5mm;display:flex;gap:7mm;align-items:center}
+.dn{position:relative;width:132px;height:132px;flex:none}.dc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}.dc b{font-size:15px}.dc span{font-size:9px;color:#6B6F7B}
+.hls{flex:1;min-width:0}.hl{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #E6E6E0}.hl:last-child{border-bottom:0}.hl>i{width:18px;height:18px;border-radius:50%;flex:none}
+.hn{flex:1;min-width:0;display:flex;flex-direction:column}.hn b{font-size:12px}.hn .m{font-size:9.5px;color:#6B6F7B}.hv{display:flex;flex-direction:column;align-items:flex-end}.hv b{font-size:12px}.hv span{font-size:9.5px;font-weight:700}
+.up{color:#00875A}.dn2,.dnn{color:#C2341F}.hv .dn{color:#C2341F;position:static;width:auto;height:auto}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-top:3mm}.kpi{background:#F4F4F0;border-radius:14px;padding:3.5mm 4mm;display:flex;flex-direction:column;gap:2px}
+.k{font-size:8.5px;font-weight:700;letter-spacing:.08em;color:#6B6F7B}.kpi b{font-size:19px;letter-spacing:-.02em}.kpi .s{font-size:9.5px;color:#6B6F7B}
+.sec{display:flex;justify-content:space-between;align-items:baseline;margin:7mm 0 2mm}.sec b{font-size:14px}.sec span{font-size:10.5px;color:#6B6F7B}
+.tr{display:grid;grid-template-columns:16mm 1fr 34mm 25mm 18mm;gap:3mm;align-items:start;padding:3.2mm 0;border-bottom:1px solid #EEEEEA;font-size:10.5px}.th{padding:0 0 2mm!important;align-items:end}
+.th{font-size:8px;font-weight:700;letter-spacing:.06em;color:#6B6F7B;min-height:5mm}
+.td{display:flex;flex-direction:column;line-height:1.15}.td span{font-size:8px;color:#6B6F7B}
+.tt{display:flex;align-items:flex-start;gap:7px;min-width:0}.tt>i{width:8px;height:8px;border-radius:50%;flex:none;margin-top:4px}.tx{display:flex;flex-direction:column;gap:1mm;min-width:0}.tx b{font-weight:700;font-size:11px}.tdl,.tad{font-size:8.5px;color:#6B6F7B;line-height:1.35;overflow-wrap:anywhere}.tad .m{color:#0E0F12;font-size:8.5px}
+.tq{text-align:right;font-size:9.5px}.ts{text-align:right;font-weight:600}.tf{text-align:right;color:#6B6F7B}
+.mh{margin-top:4mm;padding:1.4mm 2.4mm;background:#F4F4F0;border-radius:6px;font-size:10.5px;font-weight:800}.mh span{font-weight:500;color:#6B6F7B}
+.empty{padding:6mm 0;text-align:center;color:#6B6F7B;font-size:12px}
+.qr{display:flex;align-items:center;gap:3mm;flex:none;background:#F4F4F0;border-radius:12px;padding:2.5mm 4mm 2.5mm 2.5mm}.qr img{width:20mm;height:20mm;display:block;border-radius:6px}.qrt{display:flex;flex-direction:column;gap:.6mm;font-size:8.5px;color:#6B6F7B;line-height:1.35}.qrt b{font-size:9.5px;color:#0E0F12}.qrt .m{font-size:8px;color:#0E0F12}.ftx{flex:1}
+.ft{margin-top:auto;padding-top:3mm;display:flex;justify-content:space-between;align-items:flex-end;gap:6mm;font-size:8.5px;color:#6B6F7B;line-height:1.5}.pn{white-space:nowrap;font-weight:700;color:#0E0F12}
+#pages{display:flex;flex-direction:column}.pg:last-child{page-break-after:auto;break-after:auto}@media screen{body{background:#E9E9E4;padding:20px 0}#pages{align-items:center;gap:20px}.pg{box-shadow:0 10px 30px rgba(0,0,0,.12)}}
+.flow{display:flex;flex-direction:column}
+</style></head><body><div id="pages">${first}</div><div id="pool" style="position:absolute;left:-9999px;width:184mm">${pool}</div><template id="nextTpl">${nextTpl}</template>${script}</body></html>`;
+}
+
+function crReportData() {
+  const hist = DB.crypto.history || [], now = Date.now(), MS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+  const parseTs = h => { if (h.ts) return h.ts; const m = String(h.meta || '').match(/^(\d{1,2})\s+([а-я]{3})[а-я.]*,?\s*(\d{1,2}):(\d{2})/i); if (!m) return now; const mo = MS.indexOf(m[2].toLowerCase().slice(0, 3)); const d = new Date(new Date().getFullYear(), mo < 0 ? 0 : mo, +m[1], +m[3], +m[4]); if (d > now) d.setFullYear(d.getFullYear() - 1); return +d; };
+  const rowOf = (h, k) => ((h.rows || []).find(r => r[0] === k) || [])[1] || '';
+  const num = v => parseFloat(String(v || '').replace(/[^\d,.-]/g, '').replace(/\s/g, '').replace(',', '.')) || 0;
+  const short = a => a && a.length > 22 ? a.slice(0, 10) + '…' + a.slice(-8) : a;
+  const trades = hist.map(h => {
+    const r = h.r || {}, type = r.type || (/^Покупка/.test(h.title) ? 'buy' : /^Продажа/.test(h.title) ? 'sell' : /^Обмен/.test(h.title) ? 'swap' : /^Получ/.test(h.title) ? 'recv' : 'send');
+    const sym = r.sym || (h.title.split(' ')[1] || ''), c = COIN[h.id] || {};
+    const t = { ts: parseTs(h), type, label: type === 'swap' ? (r.sym ? r.sym + ' → ' + r.to : h.title.replace(/^Обмен\s*/, '')) : sym, qty: h.amount, sum: r.sum != null ? r.sum : num(rowOf(h, 'Списано') || rowOf(h, 'Сумма')), fee: r.fee != null ? r.fee : num(rowOf(h, 'Комиссия')) };
+    if (!t.sum && c.id && r.q) t.sum = r.q * (Mkt.price(c.id) || 0);
+    if (type === 'buy') t.detail = 'Курс ' + eur(r.price || num(rowOf(h, 'Курс'))) + ' · списано со счёта Neo ••' + String(DB.iban).replace(/\s/g, '').slice(-4);
+    if (type === 'sell') t.detail = 'Курс ' + eur(r.price || num(rowOf(h, 'Курс'))) + ' · зачислено на счёт Neo ••' + String(DB.iban).replace(/\s/g, '').slice(-4);
+    if (type === 'swap') { t.qty = h.amount + (r.q ? ' · −' + nf(r.q, r.dpa || 6) + ' ' + r.sym : ''); t.detail = r.rate ? 'Курс 1 ' + r.sym + ' = ' + nf(r.rate, r.dp || 6) + ' ' + r.to : (rowOf(h, 'Курс') ? 'Курс ' + rowOf(h, 'Курс') : ''); }
+    if (type === 'send' || type === 'recv') { const parts = String(h.meta || '').split(' · '); t.addr = short(r.addr || rowOf(h, 'Адрес') || parts[2] || ''); t.net = r.net || rowOf(h, 'Сеть') || parts[1] || ''; if (r.hash) t.hash = short(r.hash); }
+    return t;
+  });
+  const holdings = Object.keys(DB.crypto.hold || {}).filter(id => DB.crypto.hold[id] > 1e-12 && COIN[id]).map(id => { const c = COIN[id], x = pnlOf(id); return { sym: c.sym, name: c.name, color: c.color || '#8B8F9A', qty: nf(DB.crypto.hold[id], c.dp), value: x.v, cost: x.c }; });
+  const from = trades.length ? Math.min(...trades.map(t => t.ts)) : (DB.opened || now), fd = d => new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '');
+  const no = 'CR-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+  return { period: fd(from) + ' — ' + fd(now), owner: DB.user.name, asOf: fd(now), holdings, trades, invested: holdings.reduce((a, h) => a + h.cost, 0), fees: trades.reduce((a, t) => a + (t.fee || 0), 0), demoNote: CONFIG.receiptDemoNote, no };
+}
+async function docToPdf(html, name, title) {
+  if (V.rcBusy) return; V.rcBusy = true; toast('Готовим PDF…');
+  const fr = document.createElement('iframe'); fr.setAttribute('aria-hidden', 'true'); fr.style.cssText = 'position:fixed;left:-10000px;top:0;width:820px;height:1200px;border:0;visibility:hidden';
+  try {
+    await Promise.all(RC_LIBS.map(loadJs));
+    fr.srcdoc = html; document.body.appendChild(fr);
+    await new Promise(r => { fr.onload = r; });
+    const doc = fr.contentDocument; if (doc.fonts) await doc.fonts.ready;
+    for (let i = 0; i < 100 && doc.querySelector('#pages') && !doc.body.hasAttribute('data-ready'); i++) await new Promise(r => setTimeout(r, 50));
+    const pages = [...doc.querySelectorAll('#pages > .pg')].length ? [...doc.querySelectorAll('#pages > .pg')] : [doc.querySelector('.pg')];
+    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    for (let i = 0; i < pages.length; i++) { const cv = await window.html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', logging: false }); if (i) pdf.addPage(); pdf.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297); }
+    pdf.setProperties({ title, creator: 'Neo' });
+    const f = new File([pdf.output('blob')], name, { type: 'application/pdf' }); V.rcFile = f;
+    if (isMob()) openSheet('Отчёт готов', `<div style="display:flex;align-items:center;gap:12px"><span class="pfi" style="width:48px;height:48px;border-radius:14px">${ic('doc', 22)}</span><span class="pft"><b>${esc(f.name)}</b><span>PDF · ${pages.length} стр. · ${Math.max(1, Math.round(f.size / 1024))} КБ</span></span></div><!--FOOT--><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn" data-act="rcSave">${ic('doc', 17)}Скачать</button><button class="btn pri" data-act="rcShare">${ic('share', 17)}Поделиться</button></div>`);
+    else { rcDownload(f); toast('PDF скачан'); }
+  } catch (e) { toast('Не удалось создать PDF — проверьте интернет'); }
+  finally { fr.remove(); V.rcBusy = false; }
+}
 const isBankTr = t => t.cat !== 'crypto' && (!!t.iban || /SEPA/i.test(t.meta || ''));
 const RC_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
 function loadJs(src) { return new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = no; document.head.appendChild(x); }); }
@@ -3561,6 +3673,10 @@ const ACT = {
     const pa = pnlAll(); rows.push([], ['Крипто: вложено', nf(pa.c).replace(/\s/g, ''), 'стоимость', nf(pa.v).replace(/\s/g, ''), 'доходность', nf(pa.d).replace(/\s/g, '')]);
     download('neo-year-report-' + y + '.csv', '﻿' + rows.map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\n')); toast('Годовой отчёт скачан');
   },
+  crReport() {
+    const R = crReportData(); try { if (window.QRCode) { const box = document.createElement('div'); new QRCode(box, { text: R.no, width: 240, height: 240, colorDark: '#0E0F12', colorLight: '#FFFFFF', correctLevel: QRCode.CorrectLevel.M }); const c = box.querySelector('canvas'); if (c) R.qr = c.toDataURL('image/png'); } } catch (e) { }
+    return docToPdf(crReportDoc(R), 'Neo-отчёт-крипто-' + new Date().toISOString().slice(0, 10) + '.pdf', 'Отчёт по криптовалюте ' + R.no);
+  },
   csvCrypto() {
     const rows = [['Дата', 'Операция', 'Детали', 'Количество']].concat(DB.crypto.history.map(h => [h.meta.split(' · ')[0], h.title, h.meta, h.amount]));
     rows.push([], ['Монета', 'Количество', 'Стоимость EUR', 'Вложено EUR', 'Доходность EUR']);
@@ -3662,7 +3778,7 @@ const ACT = {
     if (!(await ask('Обмен ' + a.sym + ' → ' + b.sym, [['Отдаёте', nf(q, a.dp) + ' ' + a.sym], ['Курс', '1 ' + a.sym + ' = ' + nf(pa / pb, b.dp) + ' ' + b.sym], ['Комиссия', eur(q * pa * feePct())], ['Получите', '≈ ' + nf(out, b.dp) + ' ' + b.sym]], 'Обменять', '', { timer: isMob() ? 25 : 0 }))) return;
     const moved = reduceCost(C.sel, q); DB.crypto.cost[C.to] = costOf(C.to) + moved;
     DB.crypto.hold[C.sel] = Math.max(0, (DB.crypto.hold[C.sel] || 0) - q); DB.crypto.hold[C.to] = (DB.crypto.hold[C.to] || 0) + out;
-    DB.crypto.history.unshift({ id: C.to, title: 'Обмен ' + a.sym + ' → ' + b.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · −' + nf(q, a.dp) + ' ' + a.sym, amount: '+' + nf(out, b.dp) + ' ' + b.sym, plus: true });
+    DB.crypto.history.unshift({ id: C.to, ts: Date.now(), r: { type: 'swap', sym: a.sym, to: b.sym, q, out, sum: q * pa, fee: q * pa * feePct(), rate: pa / pb, dp: b.dp, dpa: a.dp }, title: 'Обмен ' + a.sym + ' → ' + b.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · −' + nf(q, a.dp) + ' ' + a.sym, amount: '+' + nf(out, b.dp) + ' ' + b.sym, plus: true });
     const sht = crInSheet();
     addNotif('crypto', 'Обмен выполнен', nf(q, a.dp) + ' ' + a.sym + ' → ' + nf(out, b.dp) + ' ' + b.sym, sht);
     C.swapAmt = ''; save(); refreshBadge(); VIEWS.crypto.lists(); VIEWS.crypto.head();
@@ -3821,7 +3937,7 @@ const ACT = {
       reduceCost(C.sel, qNow); DB.crypto.hold[C.sel] = C.sellAll ? 0 : Math.max(0, hold - qNow); if (C.sellAll) DB.crypto.cost[C.sel] = 0; DB.eur += gross - fee2;
       addTx({ title: 'Продажа ' + c.sym, meta: 'Крипто · ' + nf(qNow, c.dp) + ' ' + c.sym, amount: gross - fee2, cat: 'crypto', coin: C.sel, qty: qNow, price: pNow, fee: fee2 });
       C.sellAll = false;
-      DB.crypto.history.unshift({ id: C.sel, title: 'Продажа ' + c.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · курс ' + eur(pNow), amount: '−' + nf(qNow, c.dp) + ' ' + c.sym });
+      DB.crypto.history.unshift({ id: C.sel, ts: Date.now(), r: { type: 'sell', sym: c.sym, q: qNow, sum: gross, fee: fee2, price: pNow }, title: 'Продажа ' + c.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · курс ' + eur(pNow), amount: '−' + nf(qNow, c.dp) + ' ' + c.sym });
     }
     const sht = crInSheet();
     addNotif('crypto', (buy ? 'Куплено ' : 'Продано ') + nf(qNow, c.dp) + ' ' + c.sym, 'Курс ' + eur(pNow) + ' · ' + eur(amt), sht); refreshBadge();
@@ -3835,7 +3951,7 @@ const ACT = {
     if (!(await ask('Отправка ' + c.sym, [['Сеть', net.name], ['Адрес', a, true], ...(C.memo ? [['Tag', C.memo]] : []), ['Сумма', nf(q, c.dp) + ' ' + c.sym], ['≈', eur(q * Mkt.price(C.sel))], ['Комиссия сети', net.fee]], 'Отправить'))) return;
     reduceCost(C.sel, q);
     DB.crypto.hold[C.sel] = Math.max(0, (DB.crypto.hold[C.sel] || 0) - q);
-    DB.crypto.history.unshift({ id: C.sel, title: 'Отправка ' + c.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' + net.name + ' · ' + a.slice(0, 6) + '…' + a.slice(-4), amount: '−' + nf(q, c.dp) + ' ' + c.sym });
+    DB.crypto.history.unshift({ id: C.sel, ts: Date.now(), r: { type: 'send', sym: c.sym, q, sum: q * Mkt.price(C.sel), fee: 0, addr: a, net: net.name }, title: 'Отправка ' + c.sym, meta: new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' + net.name + ' · ' + a.slice(0, 6) + '…' + a.slice(-4), amount: '−' + nf(q, c.dp) + ' ' + c.sym });
     const sht = crInSheet();
     addNotif('crypto', 'Отправлено ' + nf(q, c.dp) + ' ' + c.sym, net.name + ' · ' + a.slice(0, 6) + '…' + a.slice(-4) + ' · демо', sht); refreshBadge();
     C.addr = ''; C.sendAmt = ''; save(); VIEWS.crypto.lists(); VIEWS.crypto.head();
