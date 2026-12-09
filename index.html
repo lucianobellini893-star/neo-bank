@@ -1037,6 +1037,14 @@ dialog::backdrop{background:rgba(14,15,18,.45)}
 .sec-ring{position:relative;flex:none;display:block}.sec-ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--ink)}
 .sc-fix{height:32px;padding:0 14px;border-radius:999px;border:0;background:#fff;color:var(--ink);font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;flex:none}
 .scA .toggle{flex:none}
+#sheet .crd{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:0 0 4px}
+#sheet .crd-ic{margin-bottom:8px}#sheet .crh-ic{position:relative;display:flex;flex:none}
+#sheet .crh-t{position:absolute;right:-3px;bottom:-3px;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--card)}
+#sheet .crh-t.buy{background:var(--accent);color:#fff}#sheet .crh-t.sell{background:#FDECEA;color:var(--red)}#sheet .crh-t.swap{background:#E4F7C6;color:#2E6A0C}#sheet .crh-t.send{background:var(--soft);color:var(--ink)}
+#sheet .crd-t{font-size:15px;color:var(--muted);font-weight:600}#sheet .crd-a{font-size:32px;letter-spacing:-.03em;color:var(--ink)}
+#sheet .crd-det{width:100%;background:var(--soft);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;margin-top:12px;text-align:left}
+#sheet .crd-det .kv{display:flex;justify-content:space-between;font-size:13.5px;gap:10px}#sheet .crd-det .kv b{text-align:right}#sheet .crd-ok{color:var(--green)}
+#sheet .crd-btns{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}#sheet .crd-btns .btn{height:50px}
 .ie-m{display:none}
 @media (max-width:760px){.ieC .ie-m{display:inline}.ieC .ie-d{display:none}
 .ieC .bars{height:150px;gap:4px!important;border-bottom:0;padding:0 4px}.ieC .bars button{gap:3px!important}.ieC .bars i{max-width:9px!important;border-radius:5px}
@@ -2475,7 +2483,7 @@ VIEWS.crypto = {
           return `<button class="li sel-row ${c.id === C.sel ? 'on' : ''}" data-act="cPick" data-val="${c.id}">${coinIcon(c.id, 38)}<span class="lim"><b style="font-size:14px;font-weight:700">${esc(c.name)}${held ? '<i class="mkheld" title="Есть в портфеле"></i>' : ''}</b><span style="font-size:12px">${c.sym}</span></span>${sparkSVG(Mkt.spark[c.id], ch >= 0, 84, 30)}<span class="lir" style="width:104px"><b style="font-size:14px" class="${fl}">${eur(p)}</b><span class="mkpct ${ch >= 0 ? 'up' : 'down'}">${pct(ch)}</span></span></button>`; }).join('') || `<p class="muted" style="margin:auto;text-align:center;font-size:14px">${ms === 'up' ? 'Сейчас ни одна монета не растёт' : 'Сейчас ни одна монета не падает'}</p>`;
       }
       $('cUpd').innerHTML = Mkt.mode === 'offline' ? '<i class="dot off"></i>Офлайн-демо' : '<i class="dot"></i>Live · ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      $('cHist').innerHTML = DB.crypto.history.slice(0, 8).map(h => `<div class="li" style="border-top:1px solid var(--line)">${coinIcon(h.id, 32)}<span class="lim"><b style="font-size:14px">${esc(h.title)}</b><span style="font-size:12px">${esc(h.meta)}</span></span><span class="lir"><b class="${h.plus ? 'up' : ''}" style="font-size:14px">${esc(h.amount)}</b><span class="tag demo">Демо</span></span></div>`).join('') || '<p class="muted" style="font-size:14px">Операций пока нет</p>';
+      $('cHist').innerHTML = DB.crypto.history.slice(0, 8).map((h, i) => `<button type="button" class="li sel-row" data-act="crTx" data-i="${i}" style="border-top:1px solid var(--line);width:100%;text-align:left">${coinIcon(h.id, 32)}<span class="lim"><b style="font-size:14px">${esc(h.title)}</b><span style="font-size:12px">${esc(h.meta)}</span></span><span class="lir"><b class="${h.plus ? 'up' : ''}" style="font-size:14px">${esc(h.amount)}</b><span class="tag demo">Демо</span></span></button>`).join('') || '<p class="muted" style="font-size:14px">Операций пока нет</p>';
       this.histM && this.histM();
     };
     const hk = h => /^Покупка/.test(h.title) ? ['buy', 'plus'] : /^Продажа/.test(h.title) ? ['sell', 'minus'] : /^Обмен/.test(h.title) ? ['swap', 'transfer'] : ['send', 'send'];
@@ -3748,13 +3756,15 @@ const ACT = {
     const k = /^Покупка/.test(h.title) ? ['buy', 'plus'] : /^Продажа/.test(h.title) ? ['sell', 'minus'] : /^Обмен/.test(h.title) ? ['swap', 'transfer'] : ['send', 'send'];
     const when = h.ts ? new Date(h.ts).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : h.meta.split(' · ')[0];
     const rows = (h.rows || [['Детали', h.meta.split(' · ').slice(1).join(' · ') || '—']]).filter(r => r[0] !== 'Монета').concat([['Дата', when], ['Номер', h.no || '—']]);
-    $('crRes').innerHTML = `<div class="crd"><span class="crh-ic crd-ic">${coinIcon(h.id, 64)}<i class="crh-t ${k[0]}">${ic(k[1], 13, 3)}</i></span>
+    const crdHtml = `<div class="crd"><span class="crh-ic crd-ic">${coinIcon(h.id, 64)}<i class="crh-t ${k[0]}">${ic(k[1], 13, 3)}</i></span>
       <span class="crd-t">${esc(h.title)}</span><b class="crd-a">${esc(h.amount)}</b>
       <div class="crd-det">${rows.map(([a, b]) => `<div class="kv"><span class="muted">${a}</span><b>${esc(b)}</b></div>`).join('')}<div class="kv"><span class="muted">Статус</span><b class="crd-ok">● Выполнено</b></div></div>
       <div class="crd-btns"><button class="btn" data-act="crTxPdf" data-i="${el.dataset.i}">${ic('doc', 16)}Чек PDF</button><button class="btn blk" data-act="crTxAgain" data-k="${k[0]}" data-id="${h.id}">${k[0] === 'buy' ? 'Купить ещё' : k[0] === 'sell' ? 'Продать ещё' : k[0] === 'swap' ? 'Обменять ещё' : 'Отправить ещё'}</button></div></div>`;
+    if (!isMob()) { openSheet('Детали операции', crdHtml); return; }
+    $('crRes').innerHTML = crdHtml;
     const sh = $('crSheet'); sh.classList.add('res', 'det'); sh.scrollTop = 0; $('crShT').textContent = ''; document.body.classList.add('cr-sh', 'no-bnav');
   },
-  crTxAgain(el) { const k = el.dataset.k; V.cr.sel = el.dataset.id; ACT.cShClose(true); setTimeout(() => ACT.cAct({ dataset: { val: k } }), 360); },
+  crTxAgain(el) { const k = el.dataset.k; V.cr.sel = el.dataset.id; if (!isMob()) { closeSheet(); setTimeout(() => ACT.cAct({ dataset: { val: k } }), 250); return; } ACT.cShClose(true); setTimeout(() => ACT.cAct({ dataset: { val: k } }), 360); },
   crTxPdf(el) {
     const h = DB.crypto.history[+el.dataset.i]; if (!h) return; const w = window.open('', '_blank'); if (!w) return toast('Разрешите всплывающие окна');
     const rows = (h.rows || []).concat([['Дата', h.ts ? new Date(h.ts).toLocaleString('ru-RU') : h.meta], ['Номер', h.no || '—'], ['Статус', 'Выполнено']]);
