@@ -3430,12 +3430,12 @@ function crReportDoc(R) {
   const MON = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
   const TYPE = { buy: ['Покупка', '#1F4DFF'], sell: ['Продажа', '#C2341F'], swap: ['Обмен', '#2E6A0C'], send: ['Отправка', '#6B6F7B'], recv: ['Получение', '#00875A'] };
   // holdings: top 7 + others
-  const hs = [...R.holdings].sort((a, b) => b.value - a.value), total = hs.reduce((a, h) => a + h.value, 0) || 1;
+  const hs = [...R.holdings].sort((a, b) => b.value - a.value), total = hs.reduce((a, h) => a + h.value, 0), totalD = total || 1;
   let top = hs.slice(0, 7); if (hs.length > 7) { const rest = hs.slice(7); top.push({ sym: '', name: 'Другие · ' + rest.length + ' монет', color: '#C9CBD1', qty: null, value: rest.reduce((a, h) => a + h.value, 0), cost: rest.reduce((a, h) => a + h.cost, 0) }); }
   const C = 2 * Math.PI * 52; let off = 0;
-  const donut = `<svg width="132" height="132" viewBox="0 0 132 132" style="transform:rotate(-90deg)">${hs.length ? top.map(h => { const l = C * h.value / total, s = `<circle cx="66" cy="66" r="52" fill="none" stroke="${h.color}" stroke-width="18" stroke-dasharray="${Math.max(0, l - 2).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}"/>`; off += l; return s; }).join('') : `<circle cx="66" cy="66" r="52" fill="none" stroke="#E6E6E0" stroke-width="18"/>`}</svg>`;
+  const donut = `<svg width="132" height="132" viewBox="0 0 132 132" style="transform:rotate(-90deg)">${hs.length ? top.map(h => { const l = C * h.value / totalD, s = `<circle cx="66" cy="66" r="52" fill="none" stroke="${h.color}" stroke-width="18" stroke-dasharray="${Math.max(0, l - 2).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}"/>`; off += l; return s; }).join('') : `<circle cx="66" cy="66" r="52" fill="none" stroke="#E6E6E0" stroke-width="18"/>`}</svg>`;
   const hl = top.map(h => { const p = h.cost ? (h.value - h.cost) / h.cost * 100 : 0; return `<div class="hl"><i style="background:${h.color}"></i><span class="hn"><b>${esc(h.name)}</b>${h.qty != null ? `<span class="m">${esc(h.qty)} ${esc(h.sym)}</span>` : ''}</span><span class="hv"><b>${eur(h.value)}</b><span class="${p >= 0 ? 'up' : 'dn'}">${p >= 0 ? '+' : '−'}${nf(Math.abs(p), 2)}%</span></span></div>`; }).join('') || '<div class="empty">Активов нет</div>';
-  const pnl = total - R.invested, pnlP = R.invested ? pnl / R.invested * 100 : 0;
+  const pnl = hs.length ? total - R.invested : 0, pnlP = R.invested > 0 ? pnl / R.invested * 100 : 0;
   // trades grouped by month, newest first
   const tr = [...R.trades].sort((a, b) => b.ts - a.ts);
   const items = []; let lastM = '';
@@ -3449,7 +3449,7 @@ function crReportDoc(R) {
   const first = `<div class="pg"><div class="hd"><span class="lg"><i></i>neo</span><span class="pr">${esc(R.period)}</span></div>
     <div class="ttl"><h1>Отчёт по криптовалюте</h1><span class="who">${esc(R.owner)} · на ${esc(R.asOf)}</span></div>
     <div class="pf"><div class="dn">${donut}<span class="dc"><b>${eur(total).replace(/,\d\d$/, '')}</b><span>портфель</span></span></div><div class="hls">${hl}</div></div>
-    <div class="kpis">${kpi('ВЛОЖЕНО', eur(R.invested), 'за всё время')}${kpi('ДОХОДНОСТЬ', sgn(pnl), (pnl >= 0 ? '+' : '−') + nf(Math.abs(pnlP), 1) + '%', pnl >= 0 ? '#00875A' : '#C2341F')}${kpi('КОМИССИИ', eur(R.fees), 'за период')}</div>
+    <div class="kpis">${kpi('ВЛОЖЕНО', eur(R.invested), 'за всё время')}${hs.length ? kpi('ДОХОДНОСТЬ', sgn(pnl), (pnl >= 0 ? '+' : '−') + nf(Math.abs(pnlP), 1) + '%', pnl >= 0 ? '#00875A' : '#C2341F') : kpi('ДОХОДНОСТЬ', '€0,00', 'нет активов')}${kpi('КОМИССИИ', eur(R.fees), 'за период')}</div>
     <div class="sec"><b>Сделки за период</b><span>${nOps} ${opsWord}</span></div>
     <div class="flow">${nOps ? thead : '<div class="empty">За период сделок не было</div>'}</div>
     <div class="ft">${R.qr ? `<span class="qr"><img src="${R.qr}" alt="QR-код отчёта"><span class="qrt"><b>Проверка подлинности</b>Отсканируйте QR в приложении Neo<br><span class="m">${esc(R.no || '')}</span></span></span>` : ''}<span class="ftx">${ftText}</span><span class="pn"></span></div></div>`;
