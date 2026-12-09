@@ -3350,7 +3350,7 @@ function txSheetHTML(t) {
       ${t.iban && !plus && live(t) ? `<button class="btn pri" style="grid-column:1/-1" data-act="txRepeat" data-id="${t.id}">${ic('repeat', 17)}Повторить перевод</button>` : ''}
       ${isSpend(t) && t.cat !== 'transfer' && DB.recipients.length ? `<button class="btn" style="grid-column:1/-1" data-act="splitOpen" data-id="${t.id}">${ic('user', 17)}Разделить счёт с друзьями</button>` : ''}
       ${t.iban && plus ? `<button class="btn pri" style="grid-column:1/-1" data-act="txReply" data-id="${t.id}">${ic('send', 17)}Отправить в ответ</button>` : ''}
-          ${t.iban ? `<button class="btn" data-act="txReceipt" data-id="${t.id}">${ic('doc', 17)}Квитанция PDF</button>` : ''}
+          ${isBankTr(t) ? `<button class="btn" data-act="txReceipt" data-id="${t.id}">${ic('doc', 17)}Квитанция PDF</button>` : ''}
       <button class="btn" data-act="txShare" data-id="${t.id}">${ic('share', 17)}Поделиться</button>
     </div>`;
 }
@@ -3368,10 +3368,11 @@ function receiptDoc(t) {
     const ymd = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'), refNo = 'NEO' + ymd.slice(2) + t.id.toUpperCase().slice(0, 4), e2e = 'E2E-' + ymd + '-' + t.id.toUpperCase();
     const blk = (title, rows) => `<div class="bx"><span class="k">${title}</span>${rows.filter(r => r[1]).map(([k, v, m, b]) => `<div class="r"><span>${k}</span><b class="${m ? 'm' : ''}${b ? ' strong' : ''}">${esc(v)}</b></div>`).join('')}</div>`;
     const A = Math.abs(t.amount), amt = eur(A), sAmt = signed(t.amount), aL = sAmt.replace(/\s/g, '').length, aFs = aL <= 9 ? 32 : aL <= 11 ? 27 : aL <= 13 ? 23 : aL <= 15 ? 20 : 17;
-    const sides = blk(out ? 'Получатель' : 'Отправитель', [['Имя', t.title], ['IBAN', ib, 1], ['Страна банка', cc]]);
+    const tp = String(t.title || '').split(' · '), cpName = tp.length > 1 ? tp.slice(1).join(' · ') : t.title, cpRef = t.ref || (tp.length > 1 ? tp[0] : '');
+    const sides = blk(out ? 'Получатель' : 'Отправитель', [['Имя', cpName], ['IBAN', ib, 1], ['Страна банка', cc]]);
     const sums = blk('Сумма', [[out ? 'Сумма перевода' : 'Сумма поступления', amt], ['Комиссия', '€0,00'], [out ? 'Итого списано' : 'Итого зачислено', amt, 0, 1]]);
-    const det = blk('Детали', [[out ? 'Счёт списания' : 'Счёт зачисления', myShort], ['Способ', t.meta || 'SEPA'], ['Назначение', t.ref || '—'], ['Референс', refNo, 1]]);
-    const dts = blk('Даты', [['Создан', dt(t.ts), 1], ['Исполнен', pend ? 'В обработке' : dt(t.ts + (inst ? 5000 : 0)), !pend], ['Дата валютирования', pend ? '' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '')]]);
+    const det = blk('Детали', [[out ? 'Счёт списания' : 'Счёт зачисления', myShort], ['Способ', t.meta || 'SEPA'], ['Назначение', cpRef || '—'], ['Референс', refNo, 1]]);
+    const dts = blk('Даты', out ? [['Создан', dt(t.ts), 1], ['Исполнен', pend ? 'В обработке' : dt(t.ts + (inst ? 5000 : 0)), !pend], ['Дата валютирования', pend ? '' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '')]] : [['Зачислен', dt(t.ts), 1], ['Дата валютирования', d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '')]]);
     let qr = ''; try { if (window.QRCode) { const box = document.createElement('div'); new QRCode(box, { text: id, width: 240, height: 240, colorDark: '#0E0F12', colorLight: '#FFFFFF', correctLevel: QRCode.CorrectLevel.M }); const c = box.querySelector('canvas'); qr = c ? c.toDataURL('image/png') : ''; } } catch (e) { }
     const st = t.status === 'pending' ? ['В обработке', '#FFF1D6', '#7A4B00'] : ['Выполнено', '#E4F7C6', '#2E6A0C'];
     return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Квитанция ${esc(id)}</title><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>
@@ -3398,6 +3399,7 @@ function receiptDoc(t) {
 <div class="ft">End-to-end ID ${e2e}<br>Сформировано автоматически ${new Date().toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.${CONFIG.receiptDemoNote ? '<br>Демо-версия Neo: перевод выполнен в тестовом режиме, деньги не перемещались.' : ''}</div></main></div>
 </body></html>`;
 }
+const isBankTr = t => t.cat !== 'crypto' && (!!t.iban || /SEPA/i.test(t.meta || ''));
 const RC_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
 function loadJs(src) { return new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = no; document.head.appendChild(x); }); }
 function rcDownload(f) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
@@ -3598,7 +3600,7 @@ const ACT = {
     ACT.copy({ dataset: { val: text } });
   },
   async txReceipt(el) {
-    const t = DB.tx.find(x => x.id === el.dataset.id); if (!t || !t.iban) return;
+    const t = DB.tx.find(x => x.id === el.dataset.id); if (!t || !isBankTr(t)) return;
     return receiptPdf(t);
   },
   rcShare() { const f = V.rcFile; if (!f) return; if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f], title: f.name }).catch(() => { }); else rcDownload(f); },
